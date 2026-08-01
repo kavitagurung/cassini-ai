@@ -75,7 +75,7 @@ class GeminiSummaryProvider:
             return self.fallback.create_briefing(articles)
 
     def _generate(self, prompt: str, *, response_mime_type: str | None = None) -> str:
-        generation_config = {"temperature": 0.2}
+        generation_config = {}
         if response_mime_type:
             generation_config["response_mime_type"] = response_mime_type
         payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": generation_config}
@@ -108,7 +108,7 @@ class GeminiSummaryProvider:
             for model in models
             if "generateContent" in model.get("supportedGenerationMethods", [])
         }
-        candidates = (self.settings.gemini_model, "gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.6-flash")
+        candidates = (self.settings.gemini_model, "gemini-3.5-flash", "gemini-3.6-flash", "gemini-2.5-flash")
         selected = next((model for model in candidates if model in available), None)
         if not selected:
             raise ValueError("No Gemini model supporting generateContent is available for this API key")
