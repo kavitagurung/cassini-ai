@@ -26,6 +26,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Cassini AI", version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=["https://kavitagurung.github.io"],
     allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
