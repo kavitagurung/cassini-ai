@@ -2,7 +2,7 @@ import json
 import logging
 from datetime import UTC, datetime
 from typing import Protocol
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from app.config import get_settings
@@ -79,11 +79,40 @@ class GeminiSummaryProvider:
         if response_mime_type:
             generation_config["response_mime_type"] = response_mime_type
         payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": generation_config}
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.settings.gemini_model}:generateContent?key={self.settings.gemini_api_key}"
-        request = Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
-        with urlopen(request, timeout=20) as response:
-            result = json.loads(response.read())
+        model = self._available_model()
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        request = Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": self.settings.gemini_api_key}, method="POST")
+        try:
+            with urlopen(request, timeout=20) as response:
+                result = json.loads(response.read())
+        except HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:500]
+            raise ValueError(f"Gemini API returned {exc.code}: {detail}") from exc
         return str(result["candidates"][0]["content"]["parts"][0]["text"]).strip()
+
+    def _available_model(self) -> str:
+        """Use the configured model when available, otherwise select a supported Flash model."""
+        request = Request(
+            "https://generativelanguage.googleapis.com/v1beta/models",
+            headers={"x-goog-api-key": self.settings.gemini_api_key},
+            method="GET",
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                models = json.loads(response.read()).get("models", [])
+        except HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:500]
+            raise ValueError(f"Could not list Gemini models ({exc.code}): {detail}") from exc
+        available = {
+            str(model.get("name", "")).removeprefix("models/")
+            for model in models
+            if "generateContent" in model.get("supportedGenerationMethods", [])
+        }
+        candidates = (self.settings.gemini_model, "gemini-2.5-flash", "gemini-3.5-flash", "gemini-3.6-flash")
+        selected = next((model for model in candidates if model in available), None)
+        if not selected:
+            raise ValueError("No Gemini model supporting generateContent is available for this API key")
+        return selected
 
 
 class BriefingAgent:
