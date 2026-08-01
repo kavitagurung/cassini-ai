@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { askCassini, getArticles, getBriefing, refreshBriefing, type Article, type ChatResponse } from './api'
 
-const categories = ['world', 'india', 'ai', 'tech', 'product'] as const
-const names: Record<string, string> = { world: 'World watch', india: 'India', ai: 'Artificial intelligence', tech: 'Technology', product: 'Product management' }
+const categories = ['world', 'india', 'ai', 'tech', 'product', 'astronomy'] as const
+const names: Record<string, string> = { world: 'World watch', india: 'India', ai: 'Artificial intelligence', tech: 'Technology', product: 'Product management', astronomy: 'Astronomy & cosmology' }
 
 function timeAgo(value: string) {
   const hours = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 3_600_000))

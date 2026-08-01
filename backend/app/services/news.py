@@ -27,6 +27,7 @@ FEEDS = (
     Feed("MIT Technology Review", "https://www.technologyreview.com/feed/", "ai"),
     Feed("TechCrunch", "https://techcrunch.com/feed/", "tech"),
     Feed("Lenny's Newsletter", "https://www.lennysnewsletter.com/feed", "product"),
+    Feed("NASA Jet Propulsion Laboratory", "https://www.jpl.nasa.gov/feeds/news/", "astronomy"),
 )
 
 
@@ -82,7 +83,7 @@ class ArticleDeduplicator:
 
 
 class ArticleRanker:
-    keywords: ClassVar[dict[str, tuple[str, ...]]] = {"ai": ("openai", "model", "artificial intelligence", "nvidia"), "tech": ("launch", "security", "apple", "google"), "world": ("election", "war", "economy", "market"), "india": ("india", "government", "economy"), "product": ("product", "growth", "strategy", "customer")}
+    keywords: ClassVar[dict[str, tuple[str, ...]]] = {"ai": ("openai", "model", "artificial intelligence", "nvidia"), "tech": ("launch", "security", "apple", "google"), "world": ("election", "war", "economy", "market"), "india": ("india", "government", "economy"), "product": ("product", "growth", "strategy", "customer"), "astronomy": ("space", "planet", "galaxy", "telescope", "mission", "cosmic", "asteroid")}
 
     def rank(self, articles: list[Article]) -> list[Article]:
         now = datetime.now(UTC)
