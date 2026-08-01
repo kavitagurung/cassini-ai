@@ -50,10 +50,51 @@ class OpenAISummaryProvider:
             return self.fallback.create_briefing(articles)
 
 
+class GeminiSummaryProvider:
+    """Google Gemini provider with a safe deterministic fallback."""
+
+    def __init__(self, fallback: SummaryProvider) -> None:
+        self.fallback = fallback
+        self.settings = get_settings()
+
+    def create_briefing(self, articles: list[Article]) -> Briefing:
+        if not self.settings.gemini_api_key:
+            return self.fallback.create_briefing(articles)
+        try:
+            prompt = (
+                "Return strict JSON with executive_summary (under 80 words) and priorities "
+                "(an array of at most 5 concise strings). You are Cassini, an executive "
+                "chief of staff. Preserve source attribution.\n\nNews context:\n"
+                + json.dumps([{"title": a.title, "source": a.source, "category": a.category, "summary": a.summary} for a in articles[:20]])
+            )
+            content = self._generate(prompt, response_mime_type="application/json")
+            briefing = json.loads(content)
+            return Briefing(greeting="Good morning.", executive_summary=str(briefing["executive_summary"]), priorities=[str(item) for item in briefing["priorities"]][:5], generated_at=datetime.now(UTC), reading_time_minutes=2, article_count=len(articles))
+        except (KeyError, TypeError, ValueError, URLError, TimeoutError) as exc:
+            logger.warning("Gemini briefing failed; using deterministic provider: %s", exc)
+            return self.fallback.create_briefing(articles)
+
+    def _generate(self, prompt: str, *, response_mime_type: str | None = None) -> str:
+        generation_config = {"temperature": 0.2}
+        if response_mime_type:
+            generation_config["response_mime_type"] = response_mime_type
+        payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": generation_config}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.settings.gemini_model}:generateContent?key={self.settings.gemini_api_key}"
+        request = Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
+        with urlopen(request, timeout=20) as response:
+            result = json.loads(response.read())
+        return str(result["candidates"][0]["content"]["parts"][0]["text"]).strip()
+
+
 class BriefingAgent:
     def __init__(self, provider: SummaryProvider | None = None) -> None:
         deterministic = DeterministicSummaryProvider()
-        self.provider = provider or (OpenAISummaryProvider(deterministic) if get_settings().summary_provider == "openai" else deterministic)
+        settings = get_settings()
+        selected_provider = {
+            "openai": OpenAISummaryProvider(deterministic),
+            "gemini": GeminiSummaryProvider(deterministic),
+        }.get(settings.summary_provider, deterministic)
+        self.provider = provider or selected_provider
 
     def generate(self, articles: list[Article]) -> Briefing:
         return self.provider.create_briefing(articles)
@@ -66,6 +107,8 @@ class ChatAgent:
         relevant = self._relevant_articles(message, articles)
         sources = [ChatSource(title=article.title, source=article.source, url=article.url) for article in relevant]
         settings = get_settings()
+        if settings.summary_provider == "gemini" and settings.gemini_api_key:
+            return self._answer_with_gemini(message, history, relevant, sources)
         if settings.summary_provider != "openai" or not settings.openai_api_key:
             return ChatResponse(answer=self._fallback_answer(relevant), sources=sources)
         try:
@@ -81,6 +124,23 @@ class ChatAgent:
         except (KeyError, TypeError, ValueError, URLError, TimeoutError) as exc:
             logger.warning("OpenAI chat failed; using deterministic provider: %s", exc)
             return ChatResponse(answer=self._fallback_answer(relevant), sources=sources)
+
+    @staticmethod
+    def _answer_with_gemini(message: str, history: list[ChatMessage], relevant: list[Article], sources: list[ChatSource]) -> ChatResponse:
+        try:
+            context = [{"title": item.title, "source": item.source, "category": item.category, "summary": item.summary, "url": item.url} for item in relevant]
+            previous_messages = "\n".join(f"{item.role}: {item.content}" for item in history)
+            prompt = (
+                "You are Cassini, an executive chief of staff. Answer only from the supplied "
+                "news context. Be concise, practical, and honest when evidence is missing. "
+                "Cite source names in prose; do not invent facts or links.\n\n"
+                f"Previous conversation:\n{previous_messages or '(none)'}\n\nQuestion: {message}\n\nNews context:\n{json.dumps(context)}"
+            )
+            answer = GeminiSummaryProvider(DeterministicSummaryProvider())._generate(prompt)
+            return ChatResponse(answer=answer, sources=sources)
+        except (KeyError, TypeError, ValueError, URLError, TimeoutError) as exc:
+            logger.warning("Gemini chat failed; using deterministic provider: %s", exc)
+            return ChatResponse(answer=ChatAgent._fallback_answer(relevant), sources=sources)
 
     @staticmethod
     def _relevant_articles(message: str, articles: list[Article]) -> list[Article]:
