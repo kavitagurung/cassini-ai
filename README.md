@@ -49,6 +49,8 @@ cd frontend && npm run lint && npm run build
 
 With Docker installed, copy `.env.example` to `.env`, then run `docker compose up --build`. The web UI is served on port 5173 and the API on 8000. For production, use a managed PostgreSQL database and configure the frontend API base URL for its deployed API.
 
+The repository includes a GitHub Pages workflow for the frontend. Set the repository variable `VITE_API_BASE_URL` to the public URL of the deployed FastAPI API (for example, `https://api.example.com`) before using the live briefing in GitHub Pages.
+
 ## Roadmap
 
 Add credentialed OpenAI/Ollama summary providers, user preferences, source configuration, weather, calendar, Gmail, GitHub, stocks, tasks, meeting preparation, long-term memory, and policy-controlled multi-agent workflows.
