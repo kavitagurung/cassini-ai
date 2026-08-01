@@ -10,8 +10,15 @@ from sqlalchemy.orm import Session
 
 from app.database import get_session, initialize_database
 from app.models import ArticleRecord
-from app.schemas import Article, Briefing, HealthResponse, RefreshResponse
-from app.services.briefing import BriefingAgent
+from app.schemas import (
+    Article,
+    Briefing,
+    ChatRequest,
+    ChatResponse,
+    HealthResponse,
+    RefreshResponse,
+)
+from app.services.briefing import BriefingAgent, ChatAgent
 from app.services.news import ArticleDeduplicator, ArticleRanker, NewsFetcher
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -59,6 +66,11 @@ def articles(session: Annotated[Session, Depends(get_session)], category: str | 
 @app.get("/api/briefing", response_model=Briefing)
 def briefing(session: Annotated[Session, Depends(get_session)]) -> Briefing:
     return BriefingAgent().generate(current_articles(session))
+
+
+@app.post("/api/chat", response_model=ChatResponse)
+def chat(request: ChatRequest, session: Annotated[Session, Depends(get_session)]) -> ChatResponse:
+    return ChatAgent().answer(request.message, request.conversation_history, current_articles(session))
 
 
 @app.post("/api/briefing/refresh", response_model=RefreshResponse)

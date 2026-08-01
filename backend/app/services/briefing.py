@@ -6,7 +6,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 from app.config import get_settings
-from app.schemas import Article, Briefing
+from app.schemas import Article, Briefing, ChatMessage, ChatResponse, ChatSource
 
 logger = logging.getLogger(__name__)
 
@@ -57,3 +57,40 @@ class BriefingAgent:
 
     def generate(self, articles: list[Article]) -> Briefing:
         return self.provider.create_briefing(articles)
+
+
+class ChatAgent:
+    """Grounded Q&A over Cassini's already-ranked news signals."""
+
+    def answer(self, message: str, history: list[ChatMessage], articles: list[Article]) -> ChatResponse:
+        relevant = self._relevant_articles(message, articles)
+        sources = [ChatSource(title=article.title, source=article.source, url=article.url) for article in relevant]
+        settings = get_settings()
+        if settings.summary_provider != "openai" or not settings.openai_api_key:
+            return ChatResponse(answer=self._fallback_answer(relevant), sources=sources)
+        try:
+            context = [{"title": item.title, "source": item.source, "category": item.category, "summary": item.summary, "url": item.url} for item in relevant]
+            messages = [{"role": "system", "content": "You are Cassini, an executive chief of staff. Answer only from the supplied news context. Be concise, practical, and honest when evidence is missing. Cite sources by name in prose; do not invent facts or links."}]
+            messages.extend({"role": item.role, "content": item.content} for item in history)
+            messages.append({"role": "user", "content": f"Question: {message}\n\nNews context:\n{json.dumps(context)}"})
+            payload = {"model": settings.openai_model, "temperature": 0.2, "messages": messages}
+            request = Request("https://api.openai.com/v1/chat/completions", data=json.dumps(payload).encode(), headers={"Authorization": f"Bearer {settings.openai_api_key}", "Content-Type": "application/json"}, method="POST")
+            with urlopen(request, timeout=20) as response:
+                answer = str(json.loads(response.read())["choices"][0]["message"]["content"]).strip()
+            return ChatResponse(answer=answer, sources=sources)
+        except (KeyError, TypeError, ValueError, URLError, TimeoutError) as exc:
+            logger.warning("OpenAI chat failed; using deterministic provider: %s", exc)
+            return ChatResponse(answer=self._fallback_answer(relevant), sources=sources)
+
+    @staticmethod
+    def _relevant_articles(message: str, articles: list[Article]) -> list[Article]:
+        words = {word for word in message.lower().split() if len(word) > 3}
+        scored = sorted(articles, key=lambda item: (sum(word in f"{item.title} {item.summary}".lower() for word in words), item.importance), reverse=True)
+        return scored[:5]
+
+    @staticmethod
+    def _fallback_answer(articles: list[Article]) -> str:
+        if not articles:
+            return "I don’t have a current briefing yet. Generate a briefing first, then ask me about the stories that matter today."
+        highlights = "; ".join(f"{item.title} ({item.source})" for item in articles[:3])
+        return f"Here are the most relevant signals I found: {highlights}. Enable the OpenAI provider for a more conversational analysis."
